@@ -36,7 +36,7 @@ function AcceptingParent({
   dateAdapter?: typeof AdapterDayjs | typeof AdapterDateFns;
   initialValue?: string;
   revision?: number;
-  onChange?: FormProps['onChange'];
+  onChange?: FormProps<{ departure: string }>['onChange'];
   formRef?: React.Ref<FormRef<{ departure: string }>>;
   transformChange?: FormProps<{ departure: string }>['transformChange'];
   uiSchema?: FormProps['uiSchema'];
