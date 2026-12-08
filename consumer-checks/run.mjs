@@ -16,6 +16,8 @@ const summary = {
   consumers: {},
   typeChecks: [],
   runtimeChecks: [],
+  diagnostics: [],
+  upgrades: [],
   npmCacheHit: process.env.NPM_CACHE_HIT ?? 'unknown',
   controlSHA: process.env.GITHUB_SHA ?? null,
 };
@@ -229,6 +231,20 @@ function inspectInstall(label, folder, version, optIn) {
       );
       check.nativePickerExitCode = upstream.status;
       check.sameDiagnostics = result.stdout === upstream.stdout && result.stderr === upstream.stderr;
+      fs.writeFileSync(
+        path.join(folder, 'rjsf-entry.tsx'),
+        "import Form from '@rjsf/mui';\nimport validator from '@rjsf/validator-ajv8';\nimport { DateWidget, DateTimeWidget } from '@rjsf/mui/date-pickers';\nexport function EntryTypes() { return <Form schema={{ type: 'string', format: 'date' }} validator={validator} widgets={{ DateWidget, DateTimeWidget }} />; }\n",
+      );
+      config.files = ['rjsf-entry.tsx'];
+      save(path.join(folder, 'tsconfig.entry-' + mode + '.json'), config);
+      const entry = run(
+        label + '-entry-types-' + mode,
+        path.join(folder, 'node_modules/.bin/tsc'),
+        ['-p', 'tsconfig.entry-' + mode + '.json', '--pretty', 'false'],
+        folder,
+        false,
+      );
+      check.rjsfEntryExitCode = entry.status;
     }
     summary.typeChecks.push(check);
     persist();
@@ -236,6 +252,31 @@ function inspectInstall(label, folder, version, optIn) {
   run(label + '-bundle', path.join(folder, 'node_modules/.bin/vite'), ['build'], folder);
   const runtime = run(label + '-runtime', path.join(folder, 'node_modules/.bin/vitest'), ['run'], folder, false);
   summary.runtimeChecks.push({ label, exitCode: runtime.status });
+  if (runtime.status !== 0 && optIn) {
+    const testFile = path.join(folder, 'DateTimeWidget.test.tsx');
+    const original = fs.readFileSync(testFile, 'utf8');
+    const title = 'uses a field edit accepted after dismissal for the next Cancel';
+    const start = original.indexOf("    it('" + title);
+    const end = original.indexOf('\n    });', start) + '\n    });'.length;
+    if (start < 0 || end < start) throw new Error('Dismissal diagnostic target changed');
+    const block = original.slice(start, end);
+    const observed = block.replace(
+      "      await user.keyboard('7');",
+      "      console.log('dismiss focus', { active: document.activeElement?.outerHTML.slice(0, 1500), day: screen.getByRole('spinbutton', { name: /^day$/i }).outerHTML.slice(0, 1500) });\n      await user.keyboard('7');",
+    );
+    fs.writeFileSync(testFile, original.replace(block, observed));
+    const isolated = run(label + '-isolated-dismiss', path.join(folder, 'node_modules/.bin/vitest'),
+      ['run', 'DateTimeWidget.test.tsx', '-t', title], folder, false);
+    const explicit = observed.replace(
+      "      await user.click(screen.getByRole('spinbutton', { name: /^day$/i }));",
+      "      await user.keyboard('{Escape}');\n      await user.click(screen.getByRole('spinbutton', { name: /^day$/i }));",
+    );
+    fs.writeFileSync(testFile, original.replace(block, explicit));
+    const dismissed = run(label + '-explicit-dismiss', path.join(folder, 'node_modules/.bin/vitest'),
+      ['run', 'DateTimeWidget.test.tsx', '-t', title], folder, false);
+    fs.writeFileSync(testFile, original);
+    summary.diagnostics.push({ label, isolatedExitCode: isolated.status, explicitDismissExitCode: dismissed.status });
+  }
   persist();
   fs.copyFileSync(path.join(folder, 'package-lock.json'), path.join(results, label + '-lock.json'));
 }
@@ -286,18 +327,24 @@ try {
     const changed = [...new Set([...Object.keys(before.packages), ...Object.keys(after.packages)])].filter(
       (key) => JSON.stringify(before.packages[key]) !== JSON.stringify(after.packages[key]),
     );
+    save(path.join(results, label + '-before-lock.json'), before);
+    save(path.join(results, label + '-after-lock.json'), after);
+    summary.upgrades.push({ label, installExitCode: installed.status, changed,
+      differences: changed.map((key) => ({ key, before: before.packages[key], after: after.packages[key] })) });
+    persist();
     if (version === '9.0.0') {
       if (installed.status === 0 || !/ERESOLVE/.test(installed.stderr ?? ''))
         throw new Error('Legacy installation did not report the expected peer conflict');
       if (changed.length) throw new Error('Failed legacy upgrade changed its lock');
       summary.consumers[label] = { expectedPeerConflict: true, unchangedLock: true };
     } else {
-      if (installed.status !== 0 || changed.some((key) => key !== '' && key !== 'node_modules/@rjsf/mui'))
-        throw new Error('Supported upgrade failed or changed unrelated resolutions');
+      if (installed.status !== 0) throw new Error('Supported upgrade installation failed');
       inspectInstall(label + '-candidate', upgrade, version, false);
       summary.consumers[label] = { upgradePassed: true, lockChangedEntries: changed };
     }
   }
+  if (summary.upgrades.some((check) => check.changed.some((key) => key !== '' && key !== 'node_modules/@rjsf/mui')))
+    throw new Error('Upgrade lock changed additional entries; inspect upgrades');
   if (summary.typeChecks.some((check) => check.exitCode !== 0))
     throw new Error('Consumer type checks failed; inspect typeChecks and native-picker controls');
   if (summary.runtimeChecks.some((check) => check.exitCode !== 0))
