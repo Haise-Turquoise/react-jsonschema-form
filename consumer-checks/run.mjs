@@ -316,8 +316,9 @@ try {
     writeManifest(old, 'baseline', version);
     run(label + '-baseline-install', 'npm', ['install', ...installFlags], old);
     prepareChecks(old, baseline, false);
-    inspectInstall(label + '-baseline', old, version, false);
+    // Copy the installed baseline before bundler and test caches contain its absolute paths
     fs.cpSync(old, upgrade, { recursive: true });
+    inspectInstall(label + '-baseline', old, version, false);
     const before = JSON.parse(fs.readFileSync(path.join(upgrade, 'package-lock.json')));
     const metadata = JSON.parse(fs.readFileSync(path.join(upgrade, 'package.json')));
     metadata.dependencies['@rjsf/mui'] = 'file:' + packageDirs.candidate['@rjsf/mui'];
@@ -329,7 +330,9 @@ try {
     );
     save(path.join(results, label + '-before-lock.json'), before);
     save(path.join(results, label + '-after-lock.json'), after);
-    summary.upgrades.push({ label, installExitCode: installed.status, changed,
+    const prunedExtraneous = changed.filter((key) => before.packages[key]?.extraneous === true && !after.packages[key]);
+    const unexpected = changed.filter((key) => key !== '' && key !== 'node_modules/@rjsf/mui' && !prunedExtraneous.includes(key));
+    summary.upgrades.push({ label, installExitCode: installed.status, changed, prunedExtraneous, unexpected,
       differences: changed.map((key) => ({ key, before: before.packages[key], after: after.packages[key] })) });
     persist();
     if (version === '9.0.0') {
@@ -343,7 +346,7 @@ try {
       summary.consumers[label] = { upgradePassed: true, lockChangedEntries: changed };
     }
   }
-  if (summary.upgrades.some((check) => check.changed.some((key) => key !== '' && key !== 'node_modules/@rjsf/mui')))
+  if (summary.upgrades.some((check) => check.unexpected.length > 0))
     throw new Error('Upgrade lock changed additional entries; inspect upgrades');
   if (summary.typeChecks.some((check) => check.exitCode !== 0))
     throw new Error('Consumer type checks failed; inspect typeChecks and native-picker controls');
