@@ -29,6 +29,8 @@ it('edits the default date through a Form without a picker provider', async () =
   const input = container.querySelector<HTMLInputElement>('input[type="date"]')!;
   expect(input).toHaveValue('2026-04-15');
   await user.click(input);
+  await user.clear(input);
+  expect(input).toHaveValue('');
   await user.paste('2026-04-16');
   expect(screen.getByRole('status', { name: 'Saved date' })).toHaveTextContent('2026-04-16');
   expect(screen.queryByRole('button', { name: /choose date/i })).not.toBeInTheDocument();
