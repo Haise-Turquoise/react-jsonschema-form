@@ -105,8 +105,7 @@ function DateTimePickerWidget<
               fieldRef,
               clearable: true,
               onClear: () => handleFieldEdit(true),
-              onInput: (event) =>
-                handleFieldEdit((event.nativeEvent as InputEvent).inputType?.startsWith('delete') ?? false),
+              onInput: (event) => handleFieldEdit(event.nativeEvent.inputType?.startsWith('delete') ?? false),
               onPaste: () => handleFieldEdit(false),
               onKeyDown: (event) => {
                 handleFieldEdit(event.key === 'Delete' || event.key === 'Backspace');

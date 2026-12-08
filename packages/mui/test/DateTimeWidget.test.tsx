@@ -204,7 +204,7 @@ describe('opt-in DateTimeWidget', () => {
           />
         </LocalizationProvider>,
       );
-      expect(screen.getByRole('spinbutton', { name: /year/i })).toHaveTextContent(String(year));
+      expect(screen.getByRole('spinbutton', { name: /year/i })).toHaveTextContent(year);
       expect(onChange).not.toHaveBeenCalled();
     });
 
@@ -234,7 +234,7 @@ describe('opt-in DateTimeWidget', () => {
 
     it('restores the accepted value when a view selection is cancelled', async () => {
       const user = userEvent.setup();
-      const onChange = vi.fn();
+      const onChange = vi.fn<NonNullable<FormProps<{ departure: string }>['onChange']>>();
       render(<AcceptingParent onChange={onChange} />);
       await user.click(screen.getByRole('button', { name: /choose date/i }));
       await user.click(within(screen.getByRole('dialog')).getByRole('gridcell', { name: '16' }));
@@ -289,7 +289,7 @@ describe('opt-in DateTimeWidget', () => {
 
     it('uses a field edit accepted after dismissal for the next Cancel', async () => {
       const user = userEvent.setup();
-      const onChange = vi.fn();
+      const onChange = vi.fn<NonNullable<FormProps<{ departure: string }>['onChange']>>();
       render(<AcceptingParent onChange={onChange} />);
       await user.click(screen.getByRole('button', { name: /choose date/i }));
       await user.click(screen.getByRole('spinbutton', { name: /^day$/i }));

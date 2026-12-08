@@ -1,3 +1,5 @@
+'use client';
+
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import { usePickerAdapter, usePickerContext } from '@mui/x-date-pickers/hooks';

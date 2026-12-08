@@ -60,7 +60,7 @@ describe.each(['date', 'date-time'] as const)('mobile date picker interactions: 
       session = 0,
       initialData: initialFormData = initialData,
     }: {
-      formRef: React.Ref<FormRef<Data>>;
+      formRef: React.RefObject<FormRef<Data> | null>;
       transformChange?: FormProps<Data>['transformChange'];
       onChange?: FormProps<Data>['onChange'];
       onBlur?: FormProps<Data>['onBlur'];
@@ -88,7 +88,7 @@ describe.each(['date', 'date-time'] as const)('mobile date picker interactions: 
               setFormData(event.formData);
               onChange?.(event, id);
               if (scenario === 'reset-in-change' && event.formData.departure === picked) {
-                (formRef as React.RefObject<FormRef<Data>>).current!.reset({ departure: resetValue });
+                formRef.current!.reset({ departure: resetValue });
               }
             }}
           />
@@ -107,7 +107,7 @@ describe.each(['date', 'date-time'] as const)('mobile date picker interactions: 
     it('restores the saved value after a partial deletion and mobile cancellation', async () => {
       const user = userEvent.setup();
       const formRef = createRef<FormRef<Data>>();
-      const onChange = vi.fn();
+      const onChange = vi.fn<NonNullable<FormProps<Data>['onChange']>>();
       render(<Parent formRef={formRef} onChange={onChange} />);
       await user.click(screen.getByRole('spinbutton', { name: /^day$/i }));
       await user.keyboard('{Delete}');
@@ -178,7 +178,7 @@ describe.each(['date', 'date-time'] as const)('mobile date picker interactions: 
       async (scenario) => {
         const user = userEvent.setup();
         const formRef = createRef<FormRef<Data>>();
-        const onChange = vi.fn();
+        const onChange = vi.fn<NonNullable<FormProps<Data>['onChange']>>();
         render(<Parent formRef={formRef} onChange={onChange} scenario={scenario} />);
         const dialog = await openPicker(user);
         await user.click(within(dialog).getByRole('gridcell', { name: '16' }));
@@ -210,7 +210,7 @@ describe.each(['date', 'date-time'] as const)('mobile date picker interactions: 
     it.each(['accept', 'dismiss'] as const)('keeps a valid view value on %s', async (action) => {
       const user = userEvent.setup();
       const formRef = createRef<FormRef<Data>>();
-      const onChange = vi.fn();
+      const onChange = vi.fn<NonNullable<FormProps<Data>['onChange']>>();
       render(<Parent formRef={formRef} onChange={onChange} />);
       const dialog = await openPicker(user);
       await user.click(within(dialog).getByRole('gridcell', { name: '16' }));
