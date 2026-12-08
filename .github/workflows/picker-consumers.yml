@@ -1,0 +1,64 @@
+name: Picker consumers
+on:
+  push:
+    branches: [ci-picker-consumers]
+permissions:
+  contents: read
+  pull-requests: read
+jobs:
+  consumers:
+    if: github.repository == 'Haise-Turquoise/react-jsonschema-form'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: controls
+          persist-credentials: false
+      - name: Validate frozen input
+        id: target
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node controls/consumer-checks/verify-target.mjs
+      - uses: actions/checkout@v7
+        with:
+          repository: Haise-Turquoise/react-jsonschema-form
+          ref: ${{ steps.target.outputs.merge }}
+          path: candidate
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: Haise-Turquoise/react-jsonschema-form
+          ref: ${{ steps.target.outputs.base }}
+          path: baseline
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 12.25.1
+          run_install: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+          cache: pnpm
+          cache-dependency-path: candidate/pnpm-lock.yaml
+      - uses: actions/cache@v5
+        id: npm-cache
+        with:
+          path: ~/.npm
+          key: picker-npm-${{ runner.os }}-${{ hashFiles('controls/consumer-checks/**', 'candidate/pnpm-lock.yaml') }}
+      - name: Build packages and check isolated consumers
+        env:
+          CI: 'true'
+          HUSKY: '0'
+          NX_DAEMON: 'false'
+          NX_NO_CLOUD: 'true'
+          NODE_OPTIONS: --max-old-space-size=4096
+          NPM_CACHE_HIT: ${{ steps.npm-cache.outputs.cache-hit }}
+        run: node controls/consumer-checks/run.mjs candidate baseline "$RUNNER_TEMP/picker-consumers"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: picker-consumer-results
+          path: ${{ runner.temp }}/picker-consumers/results
+          retention-days: 7
