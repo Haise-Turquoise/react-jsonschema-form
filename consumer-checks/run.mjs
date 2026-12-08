@@ -15,6 +15,7 @@ const summary = {
   packages: {},
   consumers: {},
   typeChecks: [],
+  runtimeChecks: [],
   npmCacheHit: process.env.NPM_CACHE_HIT ?? 'unknown',
   controlSHA: process.env.GITHUB_SHA ?? null,
 };
@@ -233,7 +234,9 @@ function inspectInstall(label, folder, version, optIn) {
     persist();
   }
   run(label + '-bundle', path.join(folder, 'node_modules/.bin/vite'), ['build'], folder);
-  run(label + '-runtime', path.join(folder, 'node_modules/.bin/vitest'), ['run'], folder);
+  const runtime = run(label + '-runtime', path.join(folder, 'node_modules/.bin/vitest'), ['run'], folder, false);
+  summary.runtimeChecks.push({ label, exitCode: runtime.status });
+  persist();
   fs.copyFileSync(path.join(folder, 'package-lock.json'), path.join(results, label + '-lock.json'));
 }
 try {
@@ -297,6 +300,8 @@ try {
   }
   if (summary.typeChecks.some((check) => check.exitCode !== 0))
     throw new Error('Consumer type checks failed; inspect typeChecks and native-picker controls');
+  if (summary.runtimeChecks.some((check) => check.exitCode !== 0))
+    throw new Error('Consumer runtime checks failed; inspect runtimeChecks');
   summary.status = 'PASS';
 } catch (error) {
   summary.status = 'FAIL';
