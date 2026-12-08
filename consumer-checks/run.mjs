@@ -200,6 +200,16 @@ function prepareChecks(folder, source, optIn) {
   save(path.join(folder, 'tsconfig.json'), { compilerOptions: { jsx: 'react-jsx' } });
 }
 function inspectInstall(label, folder, version, optIn) {
+  const tools = {};
+  for (const tool of ['tsc', 'vite', 'vitest']) {
+    const executable = path.join(folder, 'node_modules/.bin', tool);
+    const resolved = fs.realpathSync(executable);
+    if (!resolved.startsWith(path.join(folder, 'node_modules') + path.sep))
+      throw new Error('Consumer tool escapes its installation: ' + resolved);
+    tools[tool] = resolved;
+  }
+  summary.diagnostics.push({ label, tools });
+
   const script = `import fs from 'node:fs'; import {createRequire} from 'node:module'; const from=createRequire(import.meta.url); const entry=from.resolve('@rjsf/mui'); const fromMui=createRequire(entry); const resolved={entry}; for(const name of ['@rjsf/mui','@rjsf/core','@rjsf/utils','@rjsf/validator-ajv8']) { const file=fs.realpathSync(from.resolve(name)); if(!file.startsWith(process.cwd()+'/node_modules/') || !file.includes('/lib/')) throw new Error('Source/workspace resolution: '+file); resolved[name]=file; } for(const name of ['@mui/x-date-pickers','dayjs','date-fns']) { for(const resolve of [from,fromMui]) { let file; try {file=resolve.resolve(name+'/package.json')} catch(e) {if(e.code!=='MODULE_NOT_FOUND')throw e;} if(${JSON.stringify(!!version)}) {if(!file)throw new Error('Expected dependency absent: '+name); resolved[name]=JSON.parse(fs.readFileSync(file)).version;} else if(file) throw new Error('Unexpected optional dependency: '+name); } } if(${JSON.stringify(!!version)} && resolved['@mui/x-date-pickers']!==${JSON.stringify(version)})throw new Error('Wrong X version'); ${optIn ? "resolved.pickers=from.resolve('@rjsf/mui/date-pickers'); await import('@rjsf/mui/date-pickers');" : ''} await import('@rjsf/mui'); console.log(JSON.stringify(resolved));`;
   fs.writeFileSync(path.join(folder, 'resolve.mjs'), script);
   const evidence = run(label + '-resolution', 'node', ['resolve.mjs'], folder);
@@ -321,7 +331,7 @@ try {
     run(label + '-baseline-install', 'npm', ['install', ...installFlags], old);
     prepareChecks(old, baseline, false);
     // Copy the installed baseline before bundler and test caches contain its absolute paths
-    fs.cpSync(old, upgrade, { recursive: true });
+    fs.cpSync(old, upgrade, { recursive: true, verbatimSymlinks: true });
     inspectInstall(label + '-baseline', old, version, false);
     const before = JSON.parse(fs.readFileSync(path.join(upgrade, 'package-lock.json')));
     const metadata = JSON.parse(fs.readFileSync(path.join(upgrade, 'package.json')));
