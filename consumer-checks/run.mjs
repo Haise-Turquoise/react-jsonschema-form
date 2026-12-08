@@ -14,6 +14,7 @@ const summary = {
   commands: [],
   packages: {},
   consumers: {},
+  typeChecks: [],
   npmCacheHit: process.env.NPM_CACHE_HIT ?? 'unknown',
   controlSHA: process.env.GITHUB_SHA ?? null,
 };
@@ -201,13 +202,36 @@ function inspectInstall(label, folder, version, optIn) {
   const evidence = run(label + '-resolution', 'node', ['resolve.mjs'], folder);
   summary.consumers[label] = JSON.parse(evidence.stdout);
   run(label + '-tree', 'npm', ['ls', '--all', '--json'], folder);
-  for (const mode of ['NodeNext', 'Bundler'])
-    run(
+  for (const mode of ['NodeNext', 'Bundler']) {
+    const result = run(
       label + '-types-' + mode,
       path.join(folder, 'node_modules/.bin/tsc'),
       ['-p', 'tsconfig.' + mode + '.json', '--pretty', 'false'],
       folder,
+      false,
     );
+    const check = { label, mode, exitCode: result.status };
+    if (result.status !== 0 && optIn) {
+      fs.writeFileSync(
+        path.join(folder, 'native-picker.tsx'),
+        "import { DatePicker } from '@mui/x-date-pickers/DatePicker';\nimport { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';\nimport { AdapterDayjs } from '@mui/x-date-pickers/AdapterDayjs';\nexport function NativePicker() { return <LocalizationProvider dateAdapter={AdapterDayjs}><DatePicker /></LocalizationProvider>; }\n",
+      );
+      const config = JSON.parse(fs.readFileSync(path.join(folder, 'tsconfig.' + mode + '.json')));
+      config.files = ['native-picker.tsx'];
+      save(path.join(folder, 'tsconfig.native-' + mode + '.json'), config);
+      const upstream = run(
+        label + '-native-picker-types-' + mode,
+        path.join(folder, 'node_modules/.bin/tsc'),
+        ['-p', 'tsconfig.native-' + mode + '.json', '--pretty', 'false'],
+        folder,
+        false,
+      );
+      check.nativePickerExitCode = upstream.status;
+      check.sameDiagnostics = result.stdout === upstream.stdout && result.stderr === upstream.stderr;
+    }
+    summary.typeChecks.push(check);
+    persist();
+  }
   run(label + '-bundle', path.join(folder, 'node_modules/.bin/vite'), ['build'], folder);
   run(label + '-runtime', path.join(folder, 'node_modules/.bin/vitest'), ['run'], folder);
   fs.copyFileSync(path.join(folder, 'package-lock.json'), path.join(results, label + '-lock.json'));
@@ -271,6 +295,8 @@ try {
       summary.consumers[label] = { upgradePassed: true, lockChangedEntries: changed };
     }
   }
+  if (summary.typeChecks.some((check) => check.exitCode !== 0))
+    throw new Error('Consumer type checks failed; inspect typeChecks and native-picker controls');
   summary.status = 'PASS';
 } catch (error) {
   summary.status = 'FAIL';
