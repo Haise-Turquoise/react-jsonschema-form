@@ -59,8 +59,52 @@ function run(label, executable, args, cwd, required = true) {
   });
   persist();
   console.log('END ' + label + ' ' + result.status);
+  if (result.error || result.signal || result.status === null)
+    throw new Error(label + ' did not complete normally; see ' + log);
   if (required && result.status !== 0) throw new Error(label + ' failed; see ' + log);
   return result;
+}
+const cleanOutput = (value) => (value ?? '').replace(/\u001b\[[0-9;]*m/g, '').trim();
+function knownNodeNextDiagnostic(result, folder) {
+  const expected = "node_modules/@mui/x-date-pickers/DateCalendar/PickersSlideTransition.d.mts(2,41): error TS7016: Could not find a declaration file for module 'react-transition-group/CSSTransition'. '" +
+    folder + "/node_modules/react-transition-group/cjs/CSSTransition.js' implicitly has an 'any' type.";
+  return result.status === 1 && !result.error && !result.signal &&
+    cleanOutput(result.stdout) === expected && cleanOutput(result.stderr) === '';
+}
+function runTests(label, folder, args = []) {
+  const reportName = label + '.json';
+  const endFile = path.join(results, label + '-end.json');
+  const reporter = path.join(folder, 'run-end-reporter.mjs');
+  fs.writeFileSync(reporter, `import fs from 'node:fs';\nexport default class RunEndReporter {\n  onTestRunEnd(modules, errors, reason) {\n    fs.writeFileSync(${JSON.stringify(endFile)}, JSON.stringify({ reason, errors }));\n  }\n}\n`);
+  const result = run(label, path.join(folder, 'node_modules/.bin/vitest'),
+    ['run', ...args, '--reporter=default', '--reporter=json', '--reporter=' + reporter,
+      '--outputFile=' + path.join(results, reportName)], folder, false);
+  const report = JSON.parse(fs.readFileSync(path.join(results, reportName), 'utf8'));
+  const end = JSON.parse(fs.readFileSync(endFile, 'utf8'));
+  const assertions = report.testResults.flatMap((file) =>
+    file.assertionResults.map((test) => ({ ...test, file: path.basename(file.name) })));
+  if (!['passed', 'failed'].includes(end.reason) || end.errors.length ||
+      report.testResults.some((file) => file.message ||
+        (file.status === 'failed' && !file.assertionResults.some((test) => test.status === 'failed'))) ||
+      assertions.length !== report.numTotalTests)
+    throw new Error(label + ' has incomplete results or additional execution errors');
+  return { result, report, assertions, reportName };
+}
+function allTestsPassed(tests, count, allowFiltered = false) {
+  return tests.result.status === 0 && tests.report.success && tests.report.numPassedTests === count &&
+    tests.report.numFailedTests === 0 && tests.report.numTodoTests === 0 &&
+    (allowFiltered || tests.report.numPendingTests === 0);
+}
+const dismissalTitle = 'uses a field edit accepted after dismissal for the next Cancel';
+function knownFocusFailure(tests, file, title, received, count, allowFiltered = false) {
+  const failed = tests.assertions.filter((test) => test.status === 'failed');
+  const message = cleanOutput(failed[0]?.failureMessages?.[0]);
+  return tests.result.status === 1 && !tests.report.success && failed.length === 1 &&
+    tests.report.numFailedTests === 1 && tests.report.numPassedTests === count - 1 &&
+    tests.report.numTodoTests === 0 && (allowFiltered || tests.report.numPendingTests === 0) &&
+    failed[0].file === file && failed[0].title === title && failed[0].failureMessages.length === 1 &&
+    /expect\(element\)\.toHaveTextContent\(\)/.test(message) &&
+    message.includes('Expected element to have text content:\n  2026-04-08T06:20:30.125Z\nReceived:\n  ' + received);
 }
 const git = (folder, ...args) => run('git-' + sequence, 'git', args, folder).stdout.trim();
 const names = ['utils', 'validator-ajv8', 'core', 'mui'];
@@ -223,7 +267,7 @@ function inspectInstall(label, folder, version, optIn) {
       folder,
       false,
     );
-    const check = { label, mode, exitCode: result.status };
+    const check = { label, mode, exitCode: result.status, acceptance: result.status === 0 ? 'PASS' : 'FAIL' };
     if (result.status !== 0 && optIn) {
       fs.writeFileSync(
         path.join(folder, 'native-picker.tsx'),
@@ -255,41 +299,66 @@ function inspectInstall(label, folder, version, optIn) {
         false,
       );
       check.rjsfEntryExitCode = entry.status;
+      if (mode === 'NodeNext' && ['9.15.0', '9.19.0'].includes(version) &&
+          knownNodeNextDiagnostic(result, folder) && knownNodeNextDiagnostic(upstream, folder) &&
+          check.sameDiagnostics && entry.status === 0)
+        check.acceptance = 'KNOWN_NATIVE_MUI_DECLARATION_LIMITATION';
     }
     summary.typeChecks.push(check);
     persist();
   }
   run(label + '-bundle', path.join(folder, 'node_modules/.bin/vite'), ['build'], folder);
-  const runtime = run(label + '-runtime', path.join(folder, 'node_modules/.bin/vitest'), ['run'], folder, false);
-  summary.runtimeChecks.push({ label, exitCode: runtime.status });
-  if (runtime.status !== 0 && optIn) {
+  const runtime = runTests(label + '-runtime', folder);
+  const runtimeCheck = { label, exitCode: runtime.result.status, report: runtime.reportName,
+    passed: runtime.report.numPassedTests, failed: runtime.report.numFailedTests,
+    acceptance: allTestsPassed(runtime, optIn ? 177 : 1) ? 'PASS' : 'FAIL' };
+  summary.runtimeChecks.push(runtimeCheck);
+  if (runtime.result.status !== 0 && optIn) {
     const testFile = path.join(folder, 'DateTimeWidget.test.tsx');
     const original = fs.readFileSync(testFile, 'utf8');
-    const title = 'uses a field edit accepted after dismissal for the next Cancel';
+    const title = dismissalTitle;
     const start = original.indexOf("    it('" + title);
     const end = original.indexOf('\n    });', start) + '\n    });'.length;
     if (start < 0 || end < start) throw new Error('Dismissal diagnostic target changed');
     const block = original.slice(start, end);
     const observed = block.replace(
       "      await user.keyboard('7');",
-      "      console.log('dismiss focus', { active: document.activeElement?.outerHTML.slice(0, 1500), day: screen.getByRole('spinbutton', { name: /^day$/i }).outerHTML.slice(0, 1500) });\n      await user.keyboard('7');",
+      "      expect(document.activeElement).toBe(document.body);\n      await user.keyboard('7');",
     );
     fs.writeFileSync(testFile, original.replace(block, observed));
-    const isolated = run(label + '-isolated-dismiss', path.join(folder, 'node_modules/.bin/vitest'),
-      ['run', 'DateTimeWidget.test.tsx', '-t', title], folder, false);
-    const explicit = observed.replace(
+    const isolated = runTests(label + '-isolated-dismiss', folder, ['DateTimeWidget.test.tsx', '-t', title]);
+    const explicit = block.replace(
       "      await user.click(screen.getByRole('spinbutton', { name: /^day$/i }));",
-      "      await user.keyboard('{Escape}');\n      await user.click(screen.getByRole('spinbutton', { name: /^day$/i }));",
+      "      await user.keyboard('{Escape}');\n      await user.click(screen.getByRole('spinbutton', { name: /^day$/i }));\n      expect(screen.getByRole('spinbutton', { name: /^day$/i })).toHaveFocus();",
     );
+    if (observed === block || explicit === block) throw new Error('Dismissal diagnostic insertion failed');
     fs.writeFileSync(testFile, original.replace(block, explicit));
-    const dismissed = run(label + '-explicit-dismiss', path.join(folder, 'node_modules/.bin/vitest'),
-      ['run', 'DateTimeWidget.test.tsx', '-t', title], folder, false);
-    fs.writeFileSync(testFile, original);
+    let dismissed;
+    try {
+      dismissed = runTests(label + '-explicit-dismiss', folder);
+    } finally {
+      fs.writeFileSync(testFile, original);
+    }
     fs.writeFileSync(path.join(folder, 'native-focus.test.tsx'), "import { useState } from 'react';\nimport { DateTimePicker } from '@mui/x-date-pickers/DateTimePicker';\nimport { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';\nimport { AdapterDayjs } from '@mui/x-date-pickers/AdapterDayjs';\nimport dayjs from 'dayjs';\nimport { render, screen } from '@testing-library/react';\nimport { userEvent } from '@testing-library/user-event';\nimport pinTimeZone from './pinTimeZone.ts';\n\npinTimeZone('America/Los_Angeles');\nbeforeEach(() => vi.stubGlobal('matchMedia', vi.fn((query: string) => ({\n  matches: query === '(pointer: fine)', media: query, onchange: null,\n  addListener: vi.fn(), removeListener: vi.fn(), addEventListener: vi.fn(), removeEventListener: vi.fn(),\n  dispatchEvent: () => true,\n}))));\nafterEach(() => vi.unstubAllGlobals());\nfunction NativeParent() {\n  const [value, setValue] = useState(() => dayjs('2026-04-15T23:20:30.125-07:00'));\n  return <LocalizationProvider dateAdapter={AdapterDayjs}>\n    <DateTimePicker label='Departure' value={value} onChange={(next, context) => {\n      if (next?.isValid() && context.validationError === null) setValue(next);\n    }} slotProps={{ field: { clearable: true } }} />\n    <output aria-label='Native saved departure'>{value.toISOString()}</output>\n  </LocalizationProvider>;\n}\nit('compares native picker focus after a field click dismisses the popup', async () => {\n  const user = userEvent.setup();\n  render(<NativeParent />);\n  await user.click(screen.getByRole('button', { name: /choose date/i }));\n  await user.click(screen.getByRole('spinbutton', { name: /^day$/i }));\n  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();\n  console.log('native dismiss focus', {\n    tag: document.activeElement?.tagName,\n    label: document.activeElement?.getAttribute('aria-label'),\n  });\n  await user.keyboard('7');\n  expect(screen.getByRole('status', { name: 'Native saved departure' })).toHaveTextContent('2026-04-08T06:20:30.125Z');\n});\n");
-    const nativeFocus = run(label + '-native-dismiss', path.join(folder, 'node_modules/.bin/vitest'),
-      ['run', 'native-focus.test.tsx'], folder, false);
-    summary.diagnostics.push({ label, isolatedExitCode: isolated.status, explicitDismissExitCode: dismissed.status,
-      nativeDismissExitCode: nativeFocus.status });
+    const nativeFile = path.join(folder, 'native-focus.test.tsx');
+    fs.writeFileSync(nativeFile, fs.readFileSync(nativeFile, 'utf8').replace(
+      "  await user.keyboard('7');",
+      "  expect(document.activeElement).toBe(document.body);\n  await user.keyboard('7');",
+    ));
+    const nativeFocus = runTests(label + '-native-dismiss', folder, ['native-focus.test.tsx']);
+    const originalMatches = knownFocusFailure(runtime, 'DateTimeWidget.test.tsx', title,
+      '2026-04-15T23:20:30.125-07:00', 177);
+    const isolatedMatches = knownFocusFailure(isolated, 'DateTimeWidget.test.tsx', title,
+      '2026-04-15T23:20:30.125-07:00', 1, true);
+    const nativeMatches = knownFocusFailure(nativeFocus, 'native-focus.test.tsx',
+      'compares native picker focus after a field click dismisses the popup', '2026-04-16T06:20:30.125Z', 1);
+    if (label === 'picker-floor' && version === '9.15.0' && originalMatches && isolatedMatches &&
+        nativeMatches && allTestsPassed(dismissed, 177))
+      runtimeCheck.acceptance = 'KNOWN_NATIVE_MUI_JSDOM_FOCUS_LIMITATION';
+    summary.diagnostics.push({ label, isolatedExitCode: isolated.result.status,
+      explicitDismissExitCode: dismissed.result.status, explicitDismissPassed: dismissed.report.numPassedTests,
+      nativeDismissExitCode: nativeFocus.result.status, originalMatches, isolatedMatches, nativeMatches,
+      acceptance: runtimeCheck.acceptance });
   }
   persist();
   fs.copyFileSync(path.join(folder, 'package-lock.json'), path.join(results, label + '-lock.json'));
@@ -362,11 +431,13 @@ try {
   }
   if (summary.upgrades.some((check) => check.unexpected.length > 0))
     throw new Error('Upgrade lock changed additional entries; inspect upgrades');
-  if (summary.typeChecks.some((check) => check.exitCode !== 0))
+  if (summary.typeChecks.some((check) => check.acceptance === 'FAIL'))
     throw new Error('Consumer type checks failed; inspect typeChecks and native-picker controls');
-  if (summary.runtimeChecks.some((check) => check.exitCode !== 0))
+  if (summary.runtimeChecks.some((check) => check.acceptance === 'FAIL'))
     throw new Error('Consumer runtime checks failed; inspect runtimeChecks');
   summary.status = 'PASS';
+  summary.knownLimitations = [...summary.typeChecks, ...summary.runtimeChecks]
+    .filter((check) => check.acceptance.startsWith('KNOWN_'));
 } catch (error) {
   summary.status = 'FAIL';
   summary.error = error.stack;
@@ -374,4 +445,12 @@ try {
   process.exitCode = 1;
 } finally {
   persist();
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    const checks = [...summary.typeChecks, ...summary.runtimeChecks];
+    fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,
+      '# Packed consumer checks\n\nOverall acceptance: **' + summary.status + '**\n\n' +
+      '| Check | Raw exit | Acceptance |\n|---|---:|---|\n' +
+      checks.map((check) => `| ${check.label}${check.mode ? ' / ' + check.mode : ''} | ${check.exitCode} | ${check.acceptance} |`).join('\n') +
+      '\n\nKnown limitations retain their raw failures in the artifact. NodeNext acceptance requires the exact native MUI diagnostic and a passing RJSF entry check. The 9.15 jsdom focus exception also requires all 177 tests to pass with explicit dismissal and refocusing.\n');
+  }
 }
