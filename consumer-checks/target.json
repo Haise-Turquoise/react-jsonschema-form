@@ -1,8 +1,8 @@
 {
   "repository": "Haise-Turquoise/react-jsonschema-form",
-  "pullRequest": 1,
-  "head": "bc970bca30cbc847146bc96223dfad37434a3f99",
-  "base": "e42e65a27d03a1da8dcad7aa1121b36578c7f2b2",
-  "merge": "88d93c2058d436a1e8079f7c81e5efe9d2a883d1",
-  "tree": "35d465756796d38537b7c06d4177694dee72156a"
+  "pullRequest": 2,
+  "head": "05496eb3ec7d483dccde5c7169c7c124444f1dbe",
+  "base": "4bf8a0a3517b6e8ee76747db9fe291b6ecb1a876",
+  "merge": "c4fb85751474494d2743680a7b791a3af59b73e9",
+  "tree": "db72cb3a669f8aa2967989175c8e819888dbebb4"
 }

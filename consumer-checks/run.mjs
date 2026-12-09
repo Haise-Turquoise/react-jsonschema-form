@@ -311,7 +311,7 @@ function inspectInstall(label, folder, version, optIn) {
   const runtime = runTests(label + '-runtime', folder);
   const runtimeCheck = { label, exitCode: runtime.result.status, report: runtime.reportName,
     passed: runtime.report.numPassedTests, failed: runtime.report.numFailedTests,
-    acceptance: allTestsPassed(runtime, optIn ? 177 : 1) ? 'PASS' : 'FAIL' };
+    acceptance: allTestsPassed(runtime, optIn ? 181 : 1) ? 'PASS' : 'FAIL' };
   summary.runtimeChecks.push(runtimeCheck);
   if (runtime.result.status !== 0 && optIn) {
     const testFile = path.join(folder, 'DateTimeWidget.test.tsx');
@@ -347,13 +347,13 @@ function inspectInstall(label, folder, version, optIn) {
     ));
     const nativeFocus = runTests(label + '-native-dismiss', folder, ['native-focus.test.tsx']);
     const originalMatches = knownFocusFailure(runtime, 'DateTimeWidget.test.tsx', title,
-      '2026-04-15T23:20:30.125-07:00', 177);
+      '2026-04-15T23:20:30.125-07:00', 181);
     const isolatedMatches = knownFocusFailure(isolated, 'DateTimeWidget.test.tsx', title,
       '2026-04-15T23:20:30.125-07:00', 1, true);
     const nativeMatches = knownFocusFailure(nativeFocus, 'native-focus.test.tsx',
       'compares native picker focus after a field click dismisses the popup', '2026-04-16T06:20:30.125Z', 1);
     if (label === 'picker-floor' && version === '9.15.0' && originalMatches && isolatedMatches &&
-        nativeMatches && allTestsPassed(dismissed, 177))
+        nativeMatches && allTestsPassed(dismissed, 181))
       runtimeCheck.acceptance = 'KNOWN_NATIVE_MUI_JSDOM_FOCUS_LIMITATION';
     summary.diagnostics.push({ label, isolatedExitCode: isolated.result.status,
       explicitDismissExitCode: dismissed.result.status, explicitDismissPassed: dismissed.report.numPassedTests,
@@ -451,6 +451,6 @@ try {
       '# Packed consumer checks\n\nOverall acceptance: **' + summary.status + '**\n\n' +
       '| Check | Raw exit | Acceptance |\n|---|---:|---|\n' +
       checks.map((check) => `| ${check.label}${check.mode ? ' / ' + check.mode : ''} | ${check.exitCode} | ${check.acceptance} |`).join('\n') +
-      '\n\nKnown limitations retain their raw failures in the artifact. NodeNext acceptance requires the exact native MUI diagnostic and a passing RJSF entry check. The 9.15 jsdom focus exception also requires all 177 tests to pass with explicit dismissal and refocusing.\n');
+      '\n\nKnown limitations retain their raw failures in the artifact. NodeNext acceptance requires the exact native MUI diagnostic and a passing RJSF entry check. The 9.15 jsdom focus exception also requires all 181 tests to pass with explicit dismissal and refocusing.\n');
   }
 }
