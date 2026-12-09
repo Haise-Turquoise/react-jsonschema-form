@@ -1,0 +1,49 @@
+name: Picker source focus diagnostic
+on:
+  push:
+    branches: [ci-picker-source-focus]
+permissions:
+  contents: read
+jobs:
+  source-suites:
+    if: github.repository == 'Haise-Turquoise/react-jsonschema-form'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        picker: ['9.15.0']
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: controls
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: Haise-Turquoise/react-jsonschema-form
+          ref: a5a8712898b1590b6491222ea4b12a9e2a4b9bdd
+          path: candidate
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 12.26.0
+          run_install: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+          cache: pnpm
+          cache-dependency-path: candidate/pnpm-lock.yaml
+      - name: Run full source suites with explicit dismissal and refocus
+        env:
+          CI: 'true'
+          HUSKY: '0'
+          NX_DAEMON: 'false'
+          NX_NO_CLOUD: 'true'
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: node controls/source-floor/focus.mjs candidate "${{ matrix.picker }}" "$RUNNER_TEMP/picker-source-results"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: picker-source-focus-${{ matrix.picker }}
+          path: ${{ runner.temp }}/picker-source-results
+          retention-days: 7
