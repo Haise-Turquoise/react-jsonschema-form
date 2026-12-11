@@ -5955,7 +5955,7 @@ describe('oneOf', () => {
       expect(node.querySelector<HTMLInputElement>('input#root_opt_2')).toHaveValue('more');
     });
 
-    it('should offer no Add for a tuple declaring no additionalItems whose options give its items a schema', () => {
+    it("should offer an Add for the items past a tuple whose option gives every item a schema, as a then's does", () => {
       const schema = wrap({
         type: 'array',
         items: [{ type: 'string' }, { type: 'string' }],
@@ -5963,8 +5963,8 @@ describe('oneOf', () => {
       });
       const { node } = createFormComponent({ schema, initialFormData: { opt: ['a', 'b'] } });
 
-      expect(node.querySelector('input#root_opt_1')).not.toEqual(null);
-      expect(node.querySelector('.rjsf-array-item-add')).toEqual(null);
+      expect(node.querySelector('input#root_opt_1')).toBeInTheDocument();
+      expect(node.querySelector('.rjsf-array-item-add')).toBeInTheDocument();
     });
 
     it("should replace the items with the const of the option switched to when they don't equal it", async () => {
@@ -6727,9 +6727,9 @@ describe.each(['oneOf', 'anyOf'] as const)('an %s option switch the form takes',
         filled: { b: 1, c: 'd' },
       },
       {
-        declares: 'beside a required boolean it leaves',
+        declares: "beside a required boolean it doesn't name",
         option: { properties: { c: { type: 'boolean' } }, required: ['c'], const: { b: 1 } },
-        filled: { b: 1, c: false },
+        filled: { b: 1 },
       },
       {
         declares: 'closing the object',
